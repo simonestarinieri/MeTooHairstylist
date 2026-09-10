@@ -1,0 +1,60 @@
+{
+  "name": "client",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/material": "^9.4.0",
+    "@mui/x-date-pickers": "^9.13.0",
+    "@schedule-x/calendar": "^4.7.0",
+    "@schedule-x/calendar-controls": "^4.7.0",
+    "@schedule-x/date-picker": "^4.7.0",
+    "@schedule-x/event-modal": "^4.7.0",
+    "@schedule-x/events-service": "^4.7.0",
+    "@schedule-x/react": "^4.1.0",
+    "@schedule-x/theme-default": "^4.7.0",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^13.5.0",
+    "axios": "^1.20.0",
+    "dayjs": "^1.11.23",
+    "patch-package": "^8.0.1",
+    "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+    "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0",
+    "react-scripts": "5.0.1",
+    "reactjs-popup": "^2.0.6",
+    "temporal-polyfill": "^1.0.4",
+    "web-vitals": "^2.1.4"
+  },
+  "peerDependencies": {
+    "react": "^17.0.0 || ^18.0.0 || ^19.0.0",
+    "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0"
+  },
+  "scripts": {
+    "start": "react-scripts start",
+    "build": "reacy-scripts build",
+    "test": "react-scripts test",
+    "eject": "react-scripts eject",
+    "preinstall": "patch-package"
+  },
+  "eslintConfig": {
+    "extends": [
+      "react-app",
+      "react-app/jest"
+    ]
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  }
+}

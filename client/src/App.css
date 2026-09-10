@@ -1,0 +1,88 @@
+
+.App {
+  text-align: center;
+}
+
+.App-logo {
+  height: 10vmin;
+  pointer-events: none;
+}
+
+.App-header {
+  background-color: #282c34;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(10px + 2vmin);
+  color: white;
+}
+
+.popup-overlay{
+  background-color: #282c34bb;
+}
+
+.popup-content{
+  border-radius: 20px;
+  padding:80px;
+  background-color: white;
+}
+
+.changeAppointment{
+  display:flex;
+  flex-direction: column;
+}
+
+.cardTitle{
+  color:purple;
+  text-align: center;
+}
+
+.formInput{
+  text-align: center;
+  flex-grow: 2;
+  color:purple;
+  margin:10px;
+  padding:10px;
+}
+
+.people{
+  display: flex;
+}
+
+.formLabel{
+  text-align: center;
+  flex-grow: 2;
+  display: flex;
+  flex-direction: column;
+  color:purple;
+}
+
+.timeSelection{
+  display: flex;
+}
+
+.submitButton, .deleteButton{
+  color:white;
+  border: none;
+  border-radius: 20px;
+  margin-top:50px;
+  padding:15px;
+  background-color: purple;
+}
+
+.deleteForm{
+  display: flex;
+  justify-content: center;
+}
+
+.deleteButton{
+  background-color: red;
+  padding:20px;
+  border-radius: 20px;
+}
+
+.App-link {
+  color: #61dafb;
+}
+

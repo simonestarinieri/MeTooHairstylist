@@ -1,0 +1,13 @@
+diff --git a/node_modules/@schedule-x/calendar/package.json b/node_modules/@schedule-x/calendar/package.json
+index bb87c7d..92ba57f 100644
+--- a/node_modules/@schedule-x/calendar/package.json
++++ b/node_modules/@schedule-x/calendar/package.json
+@@ -31,7 +31,7 @@
+   "peerDependencies": {
+     "@preact/signals": "^2.0.2",
+     "preact": "^10.19.2",
+-    "temporal-polyfill": "0.3.0"
++    "temporal-polyfill": "^1.0.4"
+   },
+   "repository": {
+     "type": "git",
