@@ -20,6 +20,17 @@ const scopes = [
   'https://www.googleapis.com/auth/calendar'
 ];
 
+function isValid(token){
+  console.log(new Date(token.createdAt + token.refresh_token_expires_in * 1000));
+  console.log(new Date());
+  if(new Date(token.createdAt + token.refresh_token_expires_in * 1000)<= new Date()){
+    console.log('invalid');
+    return false;
+  }
+  console.log('valid')
+  return true;
+}
+
 
 // Generate a url that asks permissions for the Google Calendar scope
 exports.authorizationUrl = (state) => {
@@ -49,6 +60,7 @@ exports.callback = async (q,state) => {
 
     let { tokens } = await oauth2Client.getToken(q.code);
     try{
+      tokens.createdAt = Date.now();
       // store the refresh_token in your secure persistent database
       await fs.writeFile('tokens.json',JSON.stringify(tokens));
     }catch(err){
@@ -75,12 +87,17 @@ exports.revoke = async() => {
 exports.refresh = async () => {
   try{
     let tokens = JSON.parse(await fs.readFile('tokens.json','utf-8'));
-    await oauth2Client.setCredentials({
-      refresh_token : tokens.refresh_token
-    });
-    return true;
+      if(isValid(tokens)){
+        await oauth2Client.setCredentials({
+          refresh_token : tokens.refresh_token
+        });
+        return true;
+      }else{
+        return false;
+      }
   }catch(err){
     console.error(err);
+    console.log('something bad happened');
     return false;
   }
 }

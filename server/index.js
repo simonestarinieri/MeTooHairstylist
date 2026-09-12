@@ -7,8 +7,9 @@ const url = require('url');
 const googleHandler = require('./googleHandler');
 const { google } = require('googleapis');
 const cron = require('node-cron');
-const open = require('open');
 const whatsappHandler = require('./whatsappHandler');
+const {exec} = require('child_process');
+const os = require('os');
 const port = 5000;
 // Generate a secure random state value.
 const secret = crypto.randomBytes(32).toString('hex');
@@ -23,6 +24,7 @@ app.use(cors());
 app.use(express.json());
 
 const run = async () => {
+  try{
   if(await googleHandler.refresh()){
     let today = new Date();
     let tomorrow = new Date(today);
@@ -34,8 +36,13 @@ const run = async () => {
     let result = await googleHandler.appointments(start,end);
     whatsappHandler.send(result);
   }else{    
-    await open('http://localhost:5000/login');
+    const url = "http://localhost:5000/login";
+    const command = os.platform() === 'win32' ? `start ${url}` : `open ${url}`;
+    exec(command);
   }
+}catch(err){
+  console.log(err);
+}
 }
 
 run();
