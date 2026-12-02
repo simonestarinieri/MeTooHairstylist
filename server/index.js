@@ -1,151 +1,98 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const session = require('express-session');
-const app = express();
-const crypto = require('crypto');
 const cors = require('cors');
-const url = require('url');
-const googleHandler = require('./googleHandler');
-const { google } = require('googleapis');
-const cron = require('node-cron');
-const whatsappHandler = require('./whatsappHandler');
-const {exec} = require('child_process');
-const os = require('os');
-const port = 5000;
-// Generate a secure random state value.
-const secret = crypto.randomBytes(32).toString('hex');
+const config = require('./config');
+const google = require('./googleHandler');
+const reminders = require('./reminders');
+const { parseInput, ValidationError } = require('./appointments');
 
-//Server settings
-app.use(session({
-  secret : secret,
-  resave : true,
-  saveUninitialized : false,
-}));
-app.use(cors());
+const app = express();
+app.use(cors({ origin: config.clientUrl }));
 app.use(express.json());
+app.use(
+  session({
+    secret: config.sessionSecret || crypto.randomBytes(32).toString('hex'),
+    resave: false,
+    saveUninitialized: false,
+  }),
+);
 
-const run = async () => {
-  try{
-  if(await googleHandler.refresh()){
-    let today = new Date();
-    let tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate()+1);
-    let start = new Date(tomorrow);
-    start.setHours(7,0,0);
-    let end = new Date(tomorrow);
-    end.setHours(22,0,0);
-    let result = await googleHandler.appointments(start,end);
-    whatsappHandler.send(result);
-  }else{    
-    const url = "http://localhost:5000/login";
-    const command = os.platform() === 'win32' ? `start ${url}` : `open ${url}`;
-    exec(command);
-  }
-}catch(err){
-  console.log(err);
-}
-}
-
-run();
-
-//create cronjob for daily scouting of appointments and send messages
-cron.schedule('0 9 * * *', async () => {
-  if(await googleHandler.refresh()){
-    let today = new Date();
-    let tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate()+1);
-    let start = new Date(tomorrow);
-    start.setHours(7,0,0);
-    let end = new Date(tomorrow);
-    end.setHours(22,0,0);
-    let result = await googleHandler.appointments(start,end);
-    whatsappHandler.send(result);
-  }else{    
-    await open('http://localhost:5000/login');
-  }
-})
-
-//Google Login endpoints
-app.get('/revoke',async (req, res)=>{
-  if(await googleHandler.revoke()){
-    res.end('revoked');
-  }else{
-    res.end('error');
-  }
-});
+// ---------- Google sign-in (browser navigations, not XHR) ----------
 
 app.get('/login', (req, res) => {
-  req.session.secret = secret;
-  req.session.state = secret;
-  res.redirect(googleHandler.authorizationUrl(secret));
+  req.session.oauthState = crypto.randomBytes(24).toString('hex');
+  res.redirect(google.authorizationUrl(req.session.oauthState));
 });
 
 app.get('/oauth2callback', async (req, res) => {
-  let q = url.parse(req.url, true).query;
-  let flag = await googleHandler.callback(q,req.session.state);
-  if(flag){
-    if(req.session.redirect_from){
-      res.redirect(req.session.redirect_from);
-    }else{
-      res.end('Logged in succesfully');
-    }
-  }else{
-    res.redirect('/login');
-  }
+  const ok = await google.handleCallback(req.query, req.session.oauthState).catch((e) => {
+    console.error('OAuth callback failed:', e.message);
+    return false;
+  });
+  delete req.session.oauthState;
+  if (!ok) return res.redirect('/login');
+  res.redirect(config.clientUrl);
 });
 
-//API endpoints
-
-app.post('/api/appointments', async (req, res) => {
-  if(await googleHandler.refresh()){
-    let start = req.body.start;
-    let end = req.body.end;
-    let result = await googleHandler.appointments(new Date(start),new Date(end));
-    res.send(JSON.stringify(result));
-  }else{
-    req.session.secret = secret;
-    req.session.redirect_from = req.url;
-    res.redirect('/login');
-  }
+app.get('/revoke', async (req, res, next) => {
+  try {
+    await google.revoke();
+    res.json({ revoked: true });
+  } catch (err) { next(err); }
 });
 
-app.post('/api/add', async (req, res) => {
-  if(await googleHandler.refresh()){
-    console.log(req.body);
-    let result = await googleHandler.newAppointment(req.body);
-    res.send(JSON.stringify(result));
-  }else{
-    req.session.secret = secret;
-    req.session.redirect_from = req.url;
-    res.redirect('/login');
-  }
+// ---------- JSON API ----------
+// Errors are always JSON: { error: <code|message>, fields?, loginUrl? }
+
+const api = express.Router();
+
+api.get('/status', (req, res) => {
+  res.json({ authorized: google.isAuthorized(), loginUrl: `${config.serverUrl}/login` });
 });
 
-app.post('/api/update', async (req, res) => {
-  if(await googleHandler.refresh()){
-    console.log(req.body);
-    let result = await googleHandler.updateAppointment(req.body);
-    res.send(JSON.stringify(result));
-  }else{
-    req.session.secret = secret;
-    req.session.redirect_from = req.url;
-    res.redirect('/login');
+api.get('/appointments', async (req, res) => {
+  const start = new Date(req.query.start);
+  const end = new Date(req.query.end);
+  if (isNaN(start) || isNaN(end) || end <= start || end - start > 100 * 864e5) {
+    return res.status(400).json({ error: 'Intervallo non valido' });
   }
+  res.json({ appointments: await google.list(start, end) });
 });
 
-app.post('/api/delete', async (req, res) => {
-  if(await googleHandler.refresh()){
-    console.log(req.body.id);
-    let result = await googleHandler.deleteAppointment(req.body.id);
-    res.send(JSON.stringify(result));
-  }else{
-    req.session.secret = secret;
-    req.session.redirect_from = req.url;
-    res.redirect('/login');
-  }
+api.post('/appointments', async (req, res) => {
+  res.status(201).json({ appointment: await google.create(parseInput(req.body)) });
 });
 
-//Server initialization
+api.put('/appointments/:id', async (req, res) => {
+  res.json({ appointment: await google.update(req.params.id, parseInput(req.body)) });
+});
 
-app.listen(port,()=>{
-  console.log('server started on port: ',port)
+api.delete('/appointments/:id', async (req, res) => {
+  await google.remove(req.params.id);
+  res.json({ id: req.params.id });
+});
+
+app.use('/api', api);
+
+// Express 5 forwards rejected promises here automatically.
+app.use((err, req, res, next) => {
+  if (err instanceof google.AuthRequiredError) {
+    return res.status(401).json({ error: 'auth_required', loginUrl: `${config.serverUrl}/login` });
+  }
+  if (err instanceof ValidationError) {
+    return res.status(400).json({ error: err.message, fields: err.fields });
+  }
+  const status = err?.code === 404 || err?.code === 410 ? 404 : 500;
+  console.error(err?.response?.data || err);
+  res.status(status).json({ error: status === 404 ? 'Appuntamento non trovato' : 'Errore del server' });
+});
+
+// ---------- Boot ----------
+
+app.listen(config.port, async () => {
+  console.log('server started on port:', config.port);
+  if (!(await google.init())) reminders.requestLogin();
+  // NOTE: no reminders on boot (the old version re-sent them on every restart).
+  reminders.schedule();
 });

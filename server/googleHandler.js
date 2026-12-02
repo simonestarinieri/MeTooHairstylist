@@ -1,179 +1,147 @@
-const {google} = require('googleapis');
-/**
- * To use OAuth2 authentication, we need access to a CLIENT_ID, CLIENT_SECRET, AND REDIRECT_URI
- * from the client_secret.json file. To get these credentials for your application, visit
- * https://console.cloud.google.com/apis/credentials.
- */
+const { google } = require('googleapis');
 const fs = require('node:fs/promises');
-const credentials = require('./credentials.json');
-const { calendar } = require('googleapis/build/src/apis/calendar');
-const { formatRFC3339 } = require('date-fns');
+const path = require('node:path');
+const config = require('./config');
+const { fromGoogleEvent, toGoogleEvent } = require('./appointments');
 
-const oauth2Client = new google.auth.OAuth2(
-  credentials.web.client_id,
-  credentials.web.client_secret,
-  credentials.web.redirect_uris
-);
+const TOKENS_FILE = path.join(__dirname, 'tokens.json');
+const credentials = require(process.env.GOOGLE_CREDENTIALS || './credentials.json');
+const web = credentials.web;
+const redirectUri =
+  process.env.GOOGLE_REDIRECT_URI ||
+  web.redirect_uris.find((u) => u.includes('oauth2callback')) ||
+  web.redirect_uris[0];
 
-// Access scopes for two non-Sign-In scopes: full Google Calendar.
-const scopes = [
-  'https://www.googleapis.com/auth/calendar'
-];
+const oauth2Client = new google.auth.OAuth2(web.client_id, web.client_secret, redirectUri);
+const calendar = google.calendar({ version: 'v3', auth: oauth2Client });
+const scopes = ['https://www.googleapis.com/auth/calendar'];
 
-function isValid(token){
-  console.log(new Date(token.createdAt + token.refresh_token_expires_in * 1000));
-  console.log(new Date());
-  if(new Date(token.createdAt + token.refresh_token_expires_in * 1000)<= new Date()){
-    console.log('invalid');
-    return false;
+class AuthRequiredError extends Error {
+  constructor() {
+    super('Accesso a Google richiesto');
+    this.status = 401;
+    this.code = 'auth_required';
   }
-  console.log('valid')
+}
+
+let authorized = false;
+
+async function saveTokens(tokens) {
+  let current = {};
+  try { current = JSON.parse(await fs.readFile(TOKENS_FILE, 'utf-8')); } catch { /* first run */ }
+  const merged = { ...current, ...tokens };
+  if (!current.createdAt || tokens.refresh_token) merged.createdAt = Date.now();
+  await fs.writeFile(TOKENS_FILE, JSON.stringify(merged, null, 2), { mode: 0o600 });
+}
+
+// Google rotates access tokens on its own; persist whatever it gives us.
+oauth2Client.on('tokens', (tokens) => saveTokens(tokens).catch((e) => console.error('token save failed:', e.message)));
+
+function refreshTokenExpired(t) {
+  // Only present for apps in "testing" mode (refresh token dies after 7 days).
+  return Boolean(t.refresh_token_expires_in) && t.createdAt + t.refresh_token_expires_in * 1000 <= Date.now();
+}
+
+/** Load stored tokens; true when we can talk to Google. */
+async function init() {
+  try {
+    const t = JSON.parse(await fs.readFile(TOKENS_FILE, 'utf-8'));
+    if (!t.refresh_token || refreshTokenExpired(t)) return (authorized = false);
+    oauth2Client.setCredentials(t);
+    return (authorized = true);
+  } catch {
+    return (authorized = false);
+  }
+}
+
+const isAuthorized = () => authorized;
+
+function authorizationUrl(state) {
+  return oauth2Client.generateAuthUrl({
+    access_type: 'offline',
+    scope: scopes,
+    prompt: 'consent', // needed to always receive a refresh_token
+    include_granted_scopes: true,
+    state,
+  });
+}
+
+async function handleCallback(query, expectedState) {
+  if (query.error || !query.code || !expectedState || query.state !== expectedState) return false;
+  const { tokens } = await oauth2Client.getToken(query.code);
+  oauth2Client.setCredentials(tokens);
+  await saveTokens({ ...tokens, createdAt: Date.now() });
+  authorized = true;
   return true;
 }
 
+async function revoke() {
+  const t = JSON.parse(await fs.readFile(TOKENS_FILE, 'utf-8'));
+  await oauth2Client.revokeToken(t.access_token || t.refresh_token);
+  await fs.rm(TOKENS_FILE, { force: true });
+  authorized = false;
+}
 
-// Generate a url that asks permissions for the Google Calendar scope
-exports.authorizationUrl = (state) => {
-    return oauth2Client.generateAuthUrl({
-        // 'online' (default) or 'offline' (gets refresh_token)
-        access_type: 'offline',
-        /** Pass in the scopes array defined above.
-            * Alternatively, if only one scope is needed, you can pass a scope URL as a string */
-        scope: scopes,
-        // Ask for consent prompt to get refresh token
-        prompt: 'consent',
-        // Enable incremental authorization. Recommended as a best practice.
-        include_granted_scopes: true,
-        // Include the state parameter to reduce the risk of CSRF attacks.
-        state: state
+/** Run a Calendar call; turn "token no longer valid" into AuthRequiredError. */
+async function call(fn) {
+  if (!authorized && !(await init())) throw new AuthRequiredError();
+  try {
+    return await fn();
+  } catch (err) {
+    const msg = String(err?.response?.data?.error || err?.message || '');
+    if (err?.code === 401 || msg.includes('invalid_grant')) {
+      authorized = false;
+      throw new AuthRequiredError();
+    }
+    throw err;
+  }
+}
+
+const calendarId = () => config.calendarId;
+
+exports.init = init;
+exports.isAuthorized = isAuthorized;
+exports.authorizationUrl = authorizationUrl;
+exports.handleCallback = handleCallback;
+exports.revoke = revoke;
+exports.AuthRequiredError = AuthRequiredError;
+
+exports.list = (start, end) =>
+  call(async () => {
+    const { data } = await calendar.events.list({
+      calendarId: calendarId(),
+      timeMin: start.toISOString(),
+      timeMax: end.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime',
+      maxResults: 500,
     });
-}
-
-exports.callback = async (q,state) => {
-    if (q.error) { // An error response e.g. error=access_denied
-    console.log('Error:' + q.error);
-    return false;
-  } else if (q.state !== state) { //check state value
-    console.log('State mismatch. Possible CSRF attack');
-    return false;
-  } else { // Get access and refresh tokens (if access_type is offline)
-
-    let { tokens } = await oauth2Client.getToken(q.code);
-    try{
-      tokens.createdAt = Date.now();
-      // store the refresh_token in your secure persistent database
-      await fs.writeFile('tokens.json',JSON.stringify(tokens));
-    }catch(err){
-      console.error("Error: ",err);
-    }
-    oauth2Client.setCredentials(tokens);
-    return true;
-  }
-}
-
-//revoke the access token
-exports.revoke = async() => {
-   try{
-    let tokens = JSON.parse(await fs.readFile('tokens.json','utf-8'));
-    await oauth2Client.revokeToken(tokens.access_token);
-    return true;
-  }catch(err){
-    console.error(err);
-    return false;
-  }
-}
-
-//refresh access using refresh_token
-exports.refresh = async () => {
-  try{
-    let tokens = JSON.parse(await fs.readFile('tokens.json','utf-8'));
-      if(isValid(tokens)){
-        await oauth2Client.setCredentials({
-          refresh_token : tokens.refresh_token
-        });
-        return true;
-      }else{
-        return false;
-      }
-  }catch(err){
-    console.error(err);
-    console.log('something bad happened');
-    return false;
-  }
-}
-
-
-//Google Calendar APIs
-
-exports.appointments = async (start, end) => {
-  const calendar = google.calendar('v3');
-  let result = await calendar.events.list({
-    auth : oauth2Client,
-    calendarId: process.env.CALENDAR_ID,
-    timeMin : start.toISOString(),
-    timeMax: end.toISOString(),
-    singleEvents: true,
-    orderBy: 'startTime'
+    return (data.items ?? []).filter((e) => e.status !== 'cancelled').map(fromGoogleEvent).filter(Boolean);
   });
-  let appointments = result.data?.items ?? [];
-  return appointments;
-}
 
-exports.newAppointment = async(data) => {
-  const calendar = google.calendar('v3');
-  let start = new Date(data.startDate+" "+data.startTime);
-  let end = new Date(data.startDate+" "+data.endTime);
-  console.log("start: ",formatRFC3339(start.toISOString()));
-  console.log("end: ",end.toISOString());
-  console.log(data.startDate)
-  let result = await calendar.events.insert({
-    auth: oauth2Client,
-    calendarId: process.env.CALENDAR_ID,
-    requestBody: {
-        "start": {
-          "dateTime": formatRFC3339(start.toISOString()),
-        },
-        "end": {
-          "dateTime": formatRFC3339(end.toISOString()),
-        },
-        "summary": data.summary,
-        "description": `{"client":"${data.name}","worker":"${data.worker}","phone":"${data.phone}","type":"${data.type}"}`
-    }
-  })
-  return result;
-}
+exports.create = (input) =>
+  call(async () => {
+    const { data } = await calendar.events.insert({ calendarId: calendarId(), requestBody: toGoogleEvent(input) });
+    return fromGoogleEvent(data);
+  });
 
-exports.updateAppointment = async(data) => {
-  const calendar = google.calendar('v3');
-  let start = new Date(data.startDate+" "+data.startTime);
-  let end = new Date(data.startDate+" "+data.endTime);
-  console.log("start: ",formatRFC3339(start.toISOString()));
-  console.log("end: ",end.toISOString());
-  console.log(data.startDate)
-  let result = await calendar.events.update({
-    auth: oauth2Client,
-    calendarId: process.env.CALENDAR_ID,
-    eventId:data.id,
-    requestBody: {
-        "start": {
-          "dateTime": formatRFC3339(start.toISOString()),
-        },
-        "end": {
-          "dateTime": formatRFC3339(end.toISOString()),
-        },
-        "summary": data.summary,
-        "description": `{"client":"${data.name}","worker":"${data.worker}","phone":"${data.phone}","type":"${data.type}"}`
-    }
-  })
-  return result;
-}
+// patch (not update) so fields we don't manage are left untouched.
+exports.update = (id, input) =>
+  call(async () => {
+    const { data } = await calendar.events.patch({ calendarId: calendarId(), eventId: id, requestBody: toGoogleEvent(input, { patch: true }) });
+    return fromGoogleEvent(data);
+  });
 
-exports.deleteAppointment = async(id) => {
-  const calendar = google.calendar('v3');
-  const result = await calendar.events.delete({
-    auth: oauth2Client,
-    calendarId: process.env.CALENDAR_ID,
-    eventId: id
-  })
-  return result;
-}
+exports.remove = (id) =>
+  call(async () => {
+    await calendar.events.delete({ calendarId: calendarId(), eventId: id });
+  });
+
+exports.markReminderSent = (id) =>
+  call(async () => {
+    await calendar.events.patch({
+      calendarId: calendarId(),
+      eventId: id,
+      requestBody: { extendedProperties: { private: { reminderSentAt: new Date().toISOString() } } },
+    });
+  });

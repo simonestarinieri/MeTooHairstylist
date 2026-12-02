@@ -1,74 +1,44 @@
 const axios = require('axios');
+const { whatsapp: wa, timeZone } = require('./config');
 
-const baseURL = `https://graph.facebook.com/${process.env.WA_BUSINESS_NUMBER_ID}`
-const instance = axios.create({
-    baseURL:baseURL,
-    timeout:100000
+const http = axios.create({
+  baseURL: `https://graph.facebook.com/${wa.numberId}`,
+  timeout: 30000,
+  headers: { 'Content-Type': 'application/json' },
 });
 
-function fillBody(data) {
-    let bodyData = JSON.parse(data.description);
-    console.log("inside")
-    console.log(data.description);
-    let start = new Date(data.start.dateTime);
-    console.log(start);
-    let body = {
-        "messaging_product": "whatsapp",
-        "recipient_type": "individual",
-        "to": "+39"+bodyData.phone,
-        "type": "template",
-        "template": {
-            "name": "metoohairstylistreminder",
-            "language":{
-                "code": "it"
-            },
-            "components":[
-                {
-                    "type":"header",
-                    "parameters":[
-                        {
-                            "type":"text",
-                            "parameter_name":"service",
-                            "text":bodyData.type,
-                        }
-                    ]
-                },
-                {
-                    "type":"body",
-                    "parameters":[
-                        {
-                            "type":"text",
-                            "parameter_name":"customer_name",
-                            "text":`${bodyData.client}`
-                        },
-                        {
-                            "type":"text",
-                            "parameter_name":"appointment_date",
-                            "text":`${start.toLocaleDateString("it-IT",{"dateStyle":"long"})}`
-                        },
-                        {
-                            "type":"text",
-                            "parameter_name":"appointment_time",
-                            "text":`${start.toLocaleTimeString("it-IT")}`
-                        }
-                    ]
-                }
-            ]
-        }
-    }
-    return body;
+const text = (name, value) => ({ type: 'text', parameter_name: name, text: String(value) });
+
+function buildMessage(a) {
+  const start = new Date(a.start);
+  return {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: wa.countryPrefix + a.phone,
+    type: 'template',
+    template: {
+      name: wa.template,
+      language: { code: wa.language },
+      components: [
+        { type: 'header', parameters: [text('service', a.service || 'Appuntamento')] },
+        {
+          type: 'body',
+          parameters: [
+            text('customer_name', a.client),
+            text('appointment_date', start.toLocaleDateString('it-IT', { dateStyle: 'long', timeZone })),
+            text('appointment_time', start.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone })),
+          ],
+        },
+      ],
+    },
+  };
 }
 
-
-exports.send = async (data) => {
-    for (let appointment of data){
-        try{
-            let body = fillBody(appointment);
-            console.log(JSON.stringify(body));
-            let result = await instance.post("/messages",JSON.stringify(body),{headers:{'Authorization': `Bearer ${process.env.WA_ACCESS_TOKEN}`,'Content-Type': 'application/json'}});
-            console.log(result);
-        }catch(err){
-            console.log(err);
-        }
-        }
-}
+/** Send one reminder. Throws on failure. */
+exports.sendReminder = async (appointment) => {
+  if (!wa.numberId || !wa.token) throw new Error('WA_BUSINESS_NUMBER_ID / WA_ACCESS_TOKEN non configurati');
+  const { data } = await http.post('/messages', buildMessage(appointment), {
+    headers: { Authorization: `Bearer ${wa.token}` },
+  });
+  return data;
+};

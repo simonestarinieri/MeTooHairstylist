@@ -1,88 +1,91 @@
-
-.App {
-  text-align: center;
+/* ---------- header ---------- */
+.app-header {
+  display: flex; align-items: center; gap: 20px;
+  padding: 6px 24px; background: #fff; position: relative;
 }
+.app-header::after { content: ''; position: absolute; inset: auto 0 0 0; height: 3px; background: var(--grad); }
+.app-logo { width: 160px; height: 80px; object-fit: cover; object-position: 50% 48%; }
+.app-title { font-size: 15px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 
-.App-logo {
-  height: 10vmin;
-  pointer-events: none;
+/* ---------- calendar ---------- */
+.calendar-page { max-width: 1400px; margin: 0 auto; padding: 20px 16px 28px; }
+.calendar-card {
+  background: #fff; border-radius: var(--radius); border: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgba(20, 20, 40, .06); overflow: hidden;
 }
-
-.App-header {
-  background-color: #282c34;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+.calendar-card .sx-react-calendar-wrapper { width: 100%; height: calc(100vh - 210px); min-height: 520px; max-height: none; }
+.calendar-card .sx__calendar-wrapper {
+  --sx-color-primary: var(--magenta);
+  --sx-color-on-primary: #fff;
+  --sx-color-primary-container: #fde4f1;
+  --sx-color-on-primary-container: #7a0f48;
+  --sx-border-radius-medium: 8px;
+  border: 0;
 }
+.hint { text-align: center; color: var(--muted); font-size: 13px; margin: 12px 0 0; }
 
-.popup-overlay{
-  background-color: #282c34bb;
+/* ---------- banners & toast ---------- */
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; }
+.banner.warn { background: #fff4de; color: #7a4a00; border: 1px solid #f3d9a4; }
+.banner.error { background: #fde8ea; color: #8a1424; border: 1px solid #f4bcc3; }
+.toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+  background: var(--ink); color: #fff; padding: 11px 20px; border-radius: 999px;
+  font-size: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); z-index: 1100;
+  animation: pop .2s ease-out;
 }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, 8px); } }
 
-.popup-content{
-  border-radius: 20px;
-  padding:80px;
-  background-color: white;
+/* ---------- dialog ---------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: rgba(20, 20, 30, .55); backdrop-filter: blur(3px); animation: fade .15s ease-out;
 }
-
-.changeAppointment{
-  display:flex;
-  flex-direction: column;
+@keyframes fade { from { opacity: 0; } }
+.dialog {
+  width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+  background: #fff; border-radius: 18px; padding: 24px 26px 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .3); border-top: 5px solid transparent;
+  border-image: var(--grad) 1; border-image-slice: 1;
 }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.dialog-head h2 { margin: 0; font-size: 21px; }
+.icon-btn { border: 0; background: none; font-size: 28px; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 8px; padding: 0 8px; }
+.icon-btn:hover { background: var(--bg); color: var(--ink); }
 
-.cardTitle{
-  color:purple;
-  text-align: center;
+.grid { display: grid; gap: 14px; margin-bottom: 14px; }
+.grid.two { grid-template-columns: 1fr 1fr; }
+.grid.three { grid-template-columns: 1.4fr 1fr 1fr; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.field input {
+  font: inherit; font-size: 15px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--ink); width: 100%; transition: border-color .12s, box-shadow .12s;
 }
+.field input:focus { outline: none; border-color: var(--magenta); box-shadow: 0 0 0 3px rgba(229, 35, 140, .15); }
+.field.has-error input { border-color: #d6293e; }
+.field-error { color: #d6293e; font-size: 12px; }
+.field-hint { color: var(--muted); font-size: 12px; }
+.note { color: #0a5a4e; background: #ddf5f1; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 0 0 12px; }
+.form-error { color: #8a1424; background: #fde8ea; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 0 0 12px; }
 
-.formInput{
-  text-align: center;
-  flex-grow: 2;
-  color:purple;
-  margin:10px;
-  padding:10px;
+.dialog-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 14px; font-weight: 600; border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer; transition: transform .08s, filter .12s, background .12s; text-decoration: none; display: inline-block; }
+.btn:active:not(:disabled) { transform: scale(.97); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn.small { padding: 8px 16px; }
+.btn.primary { background: var(--grad); color: #fff; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.ghost { background: var(--bg); color: var(--ink); }
+.btn.ghost:hover:not(:disabled) { background: var(--line); }
+.btn.danger { background: transparent; color: #d6293e; padding-left: 4px; padding-right: 4px; }
+.btn.danger:hover:not(:disabled) { text-decoration: underline; }
+.btn.danger.armed { background: #d6293e; color: #fff; padding: 11px 18px; }
+
+@media (max-width: 560px) {
+  .app-title { display: none; }
+  .grid.two, .grid.three { grid-template-columns: 1fr; }
+  .grid.three { grid-template-columns: 1.3fr 1fr 1fr; }
+  .dialog { padding: 20px 18px; }
 }
-
-.people{
-  display: flex;
-}
-
-.formLabel{
-  text-align: center;
-  flex-grow: 2;
-  display: flex;
-  flex-direction: column;
-  color:purple;
-}
-
-.timeSelection{
-  display: flex;
-}
-
-.submitButton, .deleteButton{
-  color:white;
-  border: none;
-  border-radius: 20px;
-  margin-top:50px;
-  padding:15px;
-  background-color: purple;
-}
-
-.deleteForm{
-  display: flex;
-  justify-content: center;
-}
-
-.deleteButton{
-  background-color: red;
-  padding:20px;
-  border-radius: 20px;
-}
-
-.App-link {
-  color: #61dafb;
-}
-

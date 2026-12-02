@@ -142,6 +142,6 @@ vite.config.ts.timestamp-*
 # Webpack
 .webpack
 .webpack/*
-# Env files
+# Credentials files
 credentials.json
 tokens.json
